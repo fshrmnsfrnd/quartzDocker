@@ -1,0 +1,82 @@
+name: Quartz Update
+
+# Weekly: pull upstream Quartz v5 (`npx quartz update`), bump all plugins to latest
+# (`npx quartz plugin install --latest`) and open a PR against main for manual review.
+# Dependabot cannot run arbitrary commands, so this complements .github/dependabot.yml.
+on:
+  schedule:
+    - cron: "0 5 * * 1" # Mondays 05:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: quartz-update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    if: github.repository == 'fshrmnsfrnd/quartzDocker'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+          # `quartz update` merges upstream/v5 and needs the full history
+          fetch-depth: 0
+          # GITHUB_TOKEN cannot push changes to .github/workflows/*; a PAT with the
+          # `workflow` scope (secret QUARTZ_UPDATE_TOKEN) is needed when upstream touches them
+          token: ${{ secrets.QUARTZ_UPDATE_TOKEN || secrets.GITHUB_TOKEN }}
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: npm
+
+      - name: Configure git identity
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: npx quartz update
+        run: npx quartz update
+
+      - name: Fail on unresolved merge conflicts
+        run: |
+          if [ -f .git/MERGE_HEAD ] || [ -n "$(git ls-files -u)" ]; then
+            echo "::error::quartz update left merge conflicts, resolve manually"
+            git status
+            exit 1
+          fi
+
+      - name: npx quartz plugin install --latest
+        run: npx quartz plugin install --latest
+
+      - name: Test build
+        id: build
+        continue-on-error: true
+        run: npx quartz build
+
+      - name: Create pull request
+        uses: peter-evans/create-pull-request@v7
+        with:
+          token: ${{ secrets.QUARTZ_UPDATE_TOKEN || secrets.GITHUB_TOKEN }}
+          base: main
+          branch: automation/quartz-update
+          delete-branch: true
+          commit-message: "chore: quartz update + plugin install --latest"
+          title: "chore: Quartz update & plugins latest"
+          labels: dependencies
+          body: |
+            Automated run of:
+            - `npx quartz update`
+            - `npx quartz plugin install --latest`
+
+            Test build (`npx quartz build`): **${{ steps.build.outcome }}**
+
+            Workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
