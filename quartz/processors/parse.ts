@@ -1,4 +1,3 @@
-import esbuild from "esbuild"
 import remarkParse from "remark-parse"
 import remarkRehype from "remark-rehype"
 import { Processor, unified } from "unified"
@@ -7,10 +6,12 @@ import { Root as HTMLRoot } from "hast"
 import { MarkdownContent, ProcessedContent } from "../plugins/vfile"
 import { PerfTimer } from "../util/perf"
 import { read } from "to-vfile"
-import { FilePath, QUARTZ } from "../util/path"
+import { FilePath } from "../util/path"
 import { slugForFile } from "../util/permalinks"
 import path from "path"
-import workerpool, { Promise as WorkerPromise } from "workerpool"
+import os from "os"
+import { Promise as WorkerPromise } from "workerpool"
+import { buildPool, closeBuildPool, renderThreads } from "../util/workerPool"
 import { QuartzLogger } from "../util/log"
 import { trace } from "../util/trace"
 import { BuildCtx, workerCtx } from "../util/ctx"
@@ -61,38 +62,6 @@ function* chunks<T>(arr: T[], n: number) {
   for (let i = 0; i < arr.length; i += n) {
     yield arr.slice(i, i + n)
   }
-}
-
-async function transpileWorkerScript() {
-  // transpile worker script
-  const cacheFile = "./.quartz-cache/transpiled-worker.mjs"
-  const fp = "./quartz/worker.ts"
-  return esbuild.build({
-    entryPoints: [fp],
-    outfile: path.join(QUARTZ, cacheFile),
-    bundle: true,
-    keepNames: true,
-    platform: "node",
-    format: "esm",
-    packages: "external",
-    sourcemap: true,
-    sourcesContent: false,
-    plugins: [
-      {
-        name: "css-and-scripts-as-text",
-        setup(build) {
-          build.onLoad({ filter: /\.scss$/ }, (_) => ({
-            contents: "",
-            loader: "text",
-          }))
-          build.onLoad({ filter: /\.inline\.(ts|js)$/ }, (_) => ({
-            contents: "",
-            loader: "text",
-          }))
-        },
-      },
-    ],
-  })
 }
 
 /**
@@ -180,14 +149,33 @@ export function createMarkdownParser(ctx: BuildCtx, mdContent: MarkdownContent[]
 const clamp = (num: number, min: number, max: number) =>
   Math.min(Math.max(Math.round(num), min), max)
 
+/**
+ * How many worker threads parse the content, and how many files each task gets.
+ *
+ * Without `--concurrency`, a thread per 128 files (at most 4): a worker has to load the config and
+ * every plugin and warm them up before it pays off. The files are then shared out over the threads
+ * in several chunks each (8), so a worker that drew heavy pages doesn't hold up the others (fixed
+ * 128-file chunks left all but one of the requested threads idle on a smaller site). There are
+ * never more threads than files or CPU cores.
+ * @internal Exported for testing.
+ */
+export function parsePlan(
+  fileCount: number,
+  requested: number | undefined,
+  cpus: number = os.availableParallelism(),
+): { threads: number; chunkSize: number } {
+  const wanted = requested ?? clamp(fileCount / 128, 1, 4)
+  const threads = Math.max(1, Math.min(wanted, cpus, fileCount))
+  const chunkSize = Math.max(1, Math.ceil(fileCount / (threads * 8)))
+  return { threads, chunkSize }
+}
+
 export async function parseMarkdown(ctx: BuildCtx, fps: FilePath[]): Promise<ProcessedContent[]> {
   const { argv } = ctx
   const perf = new PerfTimer()
   const log = new QuartzLogger(argv.verbose)
 
-  // rough heuristics: 128 gives enough time for v8 to JIT and optimize parsing code paths
-  const CHUNK_SIZE = 128
-  const concurrency = ctx.argv.concurrency ?? clamp(fps.length / CHUNK_SIZE, 1, 4)
+  const { threads: concurrency, chunkSize } = parsePlan(fps.length, ctx.argv.concurrency)
 
   let res: ProcessedContent[] = []
   log.start(`Parsing input files using ${concurrency} threads`)
@@ -200,18 +188,14 @@ export async function parseMarkdown(ctx: BuildCtx, fps: FilePath[]): Promise<Pro
       throw error
     }
   } else {
-    await transpileWorkerScript()
-    const pool = workerpool.pool("./quartz/bootstrap-worker.mjs", {
-      minWorkers: "max",
-      maxWorkers: concurrency,
-      workerType: "thread",
-    })
+    // the same threads render the pages afterwards (parallelRender.ts), so start as many
+    const pool = await buildPool(Math.max(concurrency, renderThreads(ctx, fps.length)))
     const serializableCtx = workerCtx(ctx)
 
     try {
       const textToMarkdownPromises: WorkerPromise<MarkdownContent[]>[] = []
       let processedFiles = 0
-      for (const chunk of chunks(fps, CHUNK_SIZE)) {
+      for (const chunk of chunks(fps, chunkSize)) {
         textToMarkdownPromises.push(pool.exec("parseMarkdown", [serializableCtx, chunk]))
       }
 
@@ -239,8 +223,11 @@ export async function parseMarkdown(ctx: BuildCtx, fps: FilePath[]): Promise<Pro
       )
 
       res = results.flat()
-    } finally {
-      await pool.terminate()
+      // too few pages to render them in worker threads: stop the threads (no need to wait)
+      if (renderThreads(ctx, fps.length) === 0) void closeBuildPool()
+    } catch (error) {
+      await closeBuildPool()
+      throw error
     }
   }
 
