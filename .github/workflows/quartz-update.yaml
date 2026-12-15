@@ -43,8 +43,8 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: npx quartz update
-        run: npx quartz update
+      - name: npx quartz upgrade
+        run: npx quartz upgrade
 
       - name: Fail on unresolved merge conflicts
         run: |
