@@ -10,14 +10,14 @@
     "dataviewjs": {
       "source": "github:fshrmnsfrnd/dataviewjs",
       "resolved": "https://github.com/fshrmnsfrnd/dataviewjs.git",
-      "commit": "50f95f10fd7f76ea94d7868ae8d2d399ab395f54",
-      "installedAt": "2026-12-13T22:17:48.519Z"
+      "commit": "a5454879f990c0464d96bc00a283e6bb8e7355d4",
+      "installedAt": "2026-12-19T00:07:02.401Z"
     },
     "obsidian-plugin-excalidraw": {
       "source": "github:quartz-community/obsidian-plugin-excalidraw",
       "resolved": "https://github.com/quartz-community/obsidian-plugin-excalidraw.git",
-      "commit": "7b7896ff28fe72f65b34ba5c39a35e015e1edd0c",
-      "installedAt": "2026-12-15T19:43:32.668Z"
+      "commit": "aebf2ba1dabaaf2ca8beedb1bd02e4fd03a66e74",
+      "installedAt": "2026-12-19T00:07:01.848Z"
     }
   }
 }
