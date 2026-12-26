@@ -16,8 +16,8 @@
     "obsidian-plugin-excalidraw": {
       "source": "github:quartz-community/obsidian-plugin-excalidraw",
       "resolved": "https://github.com/quartz-community/obsidian-plugin-excalidraw.git",
-      "commit": "aebf2ba1dabaaf2ca8beedb1bd02e4fd03a66e74",
-      "installedAt": "2026-12-19T00:07:01.848Z"
+      "commit": "75419fb49a1cdc0525c9e23835ccf7fee56dea9f",
+      "installedAt": "2026-12-26T09:53:53.193Z"
     }
   }
 }
