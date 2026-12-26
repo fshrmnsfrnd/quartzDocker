@@ -21,7 +21,7 @@ jobs:
     if: github.repository == 'fshrmnsfrnd/quartzDocker'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           ref: main
           # `quartz update` merges upstream/v5 and needs the full history
@@ -63,7 +63,7 @@ jobs:
         run: npx quartz build
 
       - name: Create pull request
-        uses: peter-evans/create-pull-request@v7
+        uses: peter-evans/create-pull-request@v8
         with:
           token: ${{ secrets.QUARTZ_UPDATE_TOKEN || secrets.GITHUB_TOKEN }}
           base: main
